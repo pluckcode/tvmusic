@@ -31,15 +31,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,11 +57,12 @@ import com.pluckcode.tvmusic.net.describe
 import com.pluckcode.tvmusic.playback.trackItem
 import kotlin.coroutines.cancellation.CancellationException
 
-private data class Crumb(val path: String, val name: String, var returnIndex: Int = 0)
+/** A folder in the trail; [returnIndex] is the entry to focus when it is shown again. */
+class Crumb(val path: String, val name: String, var returnIndex: Int = 0)
 
 private sealed interface Load {
     data object Loading : Load
-    data class Ok(val entries: List<Entry>) : Load
+    data class Ok(val entries: List<Entry>, val crumb: Crumb) : Load
     data class Err(val message: String) : Load
 }
 
@@ -68,10 +70,9 @@ internal val audioPermission =
     if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
 @Composable
-fun BrowseScreen(source: Source, player: Player?, onPlaying: () -> Unit) {
+fun BrowseScreen(source: Source, crumbs: SnapshotStateList<Crumb>, player: Player?, onPlaying: () -> Unit) {
     val ctx = LocalContext.current
     val browser = remember(source.id) { browserFor(ctx, source) }
-    val crumbs = remember(source.id) { mutableStateListOf(Crumb("", source.displayName)) }
     var load by remember { mutableStateOf<Load>(Load.Loading) }
     var reload by remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
@@ -91,7 +92,7 @@ fun BrowseScreen(source: Source, player: Player?, onPlaying: () -> Unit) {
         if (!granted) { permLauncher.launch(audioPermission); load = Load.Err(ctx.getString(R.string.permission_needed)); return@LaunchedEffect }
         load = Load.Loading
         load = try {
-            Load.Ok(browser.list(crumb.path))
+            Load.Ok(browser.list(crumb.path), crumb)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -168,7 +169,10 @@ fun BrowseScreen(source: Source, player: Player?, onPlaying: () -> Unit) {
                                     play(files, files.indexOf(e))
                                 }
                             },
-                            modifier = (if (idx == focusIndex) Modifier.focusRequester(focusTarget) else Modifier).fillMaxWidth(),
+                            // Remember the focused entry, so coming back after the app was cleared from memory lands on it.
+                            modifier = (if (idx == focusIndex) Modifier.focusRequester(focusTarget) else Modifier)
+                                .onFocusChanged { if (it.isFocused) l.crumb.returnIndex = i }
+                                .fillMaxWidth(),
                         ) {
                             Icon(if (e.isDir) Icons.Filled.Folder else Icons.Filled.MusicNote, null)
                             Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

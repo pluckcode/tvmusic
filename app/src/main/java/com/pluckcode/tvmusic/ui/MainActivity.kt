@@ -1,6 +1,7 @@
 package com.pluckcode.tvmusic.ui
 
 import android.content.ComponentName
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -17,7 +18,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.core.content.edit
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -27,15 +29,72 @@ import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.pluckcode.tvmusic.data.Source
+import com.pluckcode.tvmusic.data.SourceStore
 import com.pluckcode.tvmusic.playback.PlaybackService
 import com.pluckcode.tvmusic.playback.PlaybackState
 import com.google.common.util.concurrent.ListenableFuture
+import org.json.JSONArray
+import org.json.JSONObject
 
 sealed interface Screen {
     data object Home : Screen
     data class Edit(val source: Source) : Screen
-    data class Browse(val source: Source) : Screen
+    /** [crumbs] is the folder trail, kept here so it can be saved with the rest of the screens. */
+    class Browse(val source: Source, val crumbs: SnapshotStateList<Crumb> = mutableStateListOf(Crumb("", source.displayName))) : Screen
     data object NowPlaying : Screen
+}
+
+/**
+ * The screens the app was showing, saved when it goes off screen, so it comes back to the same place after being
+ * cleared from memory (or the TV restarting) just as it does after a quick stop and start. A half-filled source form
+ * is not kept (it can hold passwords): the app comes back to the screen beneath it.
+ */
+private object Nav {
+    private const val PREFS = "navigation"
+
+    fun save(ctx: Context, stack: List<Screen>) {
+        val arr = JSONArray()
+        stack.forEach { s ->
+            when (s) {
+                Screen.Home -> arr.put(JSONObject().put("screen", "home"))
+                Screen.NowPlaying -> arr.put(JSONObject().put("screen", "now_playing"))
+                is Screen.Browse -> arr.put(
+                    JSONObject().put("screen", "browse").put("source", s.source.id).put(
+                        "crumbs",
+                        JSONArray().apply {
+                            s.crumbs.forEach { put(JSONObject().put("path", it.path).put("name", it.name).put("index", it.returnIndex)) }
+                        },
+                    )
+                )
+                is Screen.Edit -> Unit
+            }
+        }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("stack", arr.toString()) }
+    }
+
+    fun load(ctx: Context): List<Screen> {
+        val json = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("stack", null)
+        val arr = json?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return listOf(Screen.Home)
+        val stack = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            when (o.optString("screen")) {
+                "now_playing" -> Screen.NowPlaying
+                "browse" -> {
+                    // A source deleted since is skipped.
+                    val source = SourceStore.get(o.optString("source")) ?: return@mapNotNull null
+                    val saved = o.optJSONArray("crumbs") ?: JSONArray()
+                    val crumbs = (0 until saved.length()).mapNotNull { j ->
+                        val c = saved.optJSONObject(j) ?: return@mapNotNull null
+                        Crumb(c.optString("path"), c.optString("name"), c.optInt("index"))
+                    }
+                    if (crumbs.isEmpty()) Screen.Browse(source)
+                    else Screen.Browse(source, mutableStateListOf<Crumb>().apply { addAll(crumbs) })
+                }
+                else -> null
+            }
+        }
+        return listOf(Screen.Home) + stack
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -45,10 +104,12 @@ class MainActivity : ComponentActivity() {
     private val resumed = mutableIntStateOf(0)
     // True from start-up until the saved queue is back in the player (and playing again, if it was).
     private val restoring = mutableStateOf(true)
+    private val stack = mutableStateListOf<Screen>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { TvTheme { AppRoot(controller.value, resumed.intValue, restoring.value) } }
+        stack.addAll(Nav.load(this))
+        setContent { TvTheme { AppRoot(stack, controller.value, resumed.intValue, restoring.value) } }
     }
 
     override fun onStart() {
@@ -102,6 +163,7 @@ class MainActivity : ComponentActivity() {
             if (!restoring.value) PlaybackState.setResumeOnReturn(this, it.playWhenReady && it.mediaItemCount > 0)
             it.pause()
         }
+        Nav.save(this, stack)
         controller.value = null
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
@@ -110,8 +172,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppRoot(controller: MediaController?, resumed: Int = 0, restoring: Boolean = false) {
-    val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
+fun AppRoot(stack: SnapshotStateList<Screen>, controller: MediaController?, resumed: Int = 0, restoring: Boolean = false) {
     val push: (Screen) -> Unit = { stack.add(it) }
     val pop: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     val player = rememberPlayerSnapshot(controller)
@@ -145,7 +206,7 @@ fun AppRoot(controller: MediaController?, resumed: Int = 0, restoring: Boolean =
                             onPlaying = { push(Screen.NowPlaying) },
                         )
                         is Screen.Edit -> EditSourceScreen(s.source, onDone = pop)
-                        is Screen.Browse -> BrowseScreen(s.source, controller, onPlaying = { push(Screen.NowPlaying) })
+                        is Screen.Browse -> BrowseScreen(s.source, s.crumbs, controller, onPlaying = { push(Screen.NowPlaying) })
                         Screen.NowPlaying -> NowPlayingScreen(player, controller)
                     }
                 }
