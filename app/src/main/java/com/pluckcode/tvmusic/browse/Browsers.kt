@@ -1,4 +1,4 @@
-package com.pluckcode.tvmusic.browse
+    package com.pluckcode.tvmusic.browse
 
 import com.pluckcode.tvmusic.str
 import com.pluckcode.tvmusic.R
