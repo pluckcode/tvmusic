@@ -24,9 +24,9 @@ on:
         options: [completed, draft]
         default: completed
       notes:
-        description: What's new (English, up to 500 characters; blank keeps none)
+        description: What's new (English, up to 500 characters)
         type: string
-        required: false
+        required: true
 
 concurrency:
   group: play-release
@@ -68,10 +68,15 @@ jobs:
         run: ./gradlew --no-daemon bundleRelease
 
       - name: Write the release notes
-        if: inputs.notes != ''
         env:
           NOTES: ${{ inputs.notes }}
         run: |
+          if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+            echo "::error::Release notes are required"; exit 1
+          fi
+          if [ "${#NOTES}" -gt 500 ]; then
+            echo "::error::Release notes are ${#NOTES} characters; Play allows 500"; exit 1
+          fi
           mkdir -p whatsnew
           printf '%s\n' "$NOTES" > whatsnew/whatsnew-en-US
 
@@ -83,7 +88,7 @@ jobs:
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
           track: ${{ inputs.track }}
           status: ${{ inputs.status }}
-          whatsNewDirectory: ${{ inputs.notes != '' && 'whatsnew' || '' }}
+          whatsNewDirectory: whatsnew
 
       - uses: actions/upload-artifact@v4
         with:
