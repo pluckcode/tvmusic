@@ -20,12 +20,14 @@ import com.google.common.util.concurrent.ListenableFuture
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var prefetcher: Prefetcher? = null
+    private var tagReader: TagReader? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        val mediaSourceFactory = DefaultMediaSourceFactory(RoutingDataSourceFactory(this))
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(RoutingDataSourceFactory(this)))
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -60,6 +62,7 @@ class PlaybackService : MediaSessionService() {
 
         PlaybackState.attach(this, player)
         prefetcher = Prefetcher(this, player)
+        tagReader = TagReader(player, mediaSourceFactory, this)
 
         session = MediaSession.Builder(this, player)
             .setCallback(object : MediaSession.Callback {
@@ -85,6 +88,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         prefetcher?.release()
         prefetcher = null
+        tagReader?.release()
+        tagReader = null
         session?.run {
             player.release()
             release()

@@ -20,7 +20,14 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /** Builds the queue entry for one track; tags fill in title/artist/album once it loads. */
-fun trackItem(uri: Uri, fileTitle: String, folder: String): MediaItem = MediaItem.Builder()
+fun trackItem(
+    uri: Uri,
+    fileTitle: String,
+    folder: String,
+    title: String? = null,
+    artist: String? = null,
+    album: String? = null,
+): MediaItem = MediaItem.Builder()
     .setMediaId(uri.toString())
     .setUri(uri)
     .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
@@ -28,6 +35,9 @@ fun trackItem(uri: Uri, fileTitle: String, folder: String): MediaItem = MediaIte
         MediaMetadata.Builder()
             // displayTitle is only a fallback; ID3/Vorbis tags fill in title/artist/album once loaded.
             .setDisplayTitle(fileTitle)
+            .setTitle(title)
+            .setArtist(artist)
+            .setAlbumTitle(album)
             .setSubtitle(folder)
             .setIsPlayable(true)
             .setIsBrowsable(false)
@@ -141,6 +151,10 @@ object PlaybackState {
                     .put("uri", uri.toString())
                     .put("title", item.mediaMetadata.displayTitle?.toString().orEmpty())
                     .put("folder", item.mediaMetadata.subtitle?.toString().orEmpty())
+                    // Tags read so far, so the Up Next list keeps them after a restart.
+                    .putOpt("tagTitle", item.mediaMetadata.title?.toString())
+                    .putOpt("tagArtist", item.mediaMetadata.artist?.toString())
+                    .putOpt("tagAlbum", item.mediaMetadata.albumTitle?.toString())
             )
         }
         // The player's shuffle order, so turning shuffle on/off after a restart keeps the same sequence.
@@ -178,7 +192,11 @@ object PlaybackState {
         val items = (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val uri = o.optString("uri").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            trackItem(Uri.parse(uri), o.optString("title"), o.optString("folder"))
+            trackItem(
+                Uri.parse(uri), o.optString("title"), o.optString("folder"),
+                o.optString("tagTitle").ifEmpty { null }, o.optString("tagArtist").ifEmpty { null },
+                o.optString("tagAlbum").ifEmpty { null },
+            )
         }
         if (items.isEmpty()) return null
 

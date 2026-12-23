@@ -53,6 +53,7 @@ class Prefetcher(ctx: Context, private val player: Player) : Player.Listener {
     private val executor = Executors.newSingleThreadExecutor()
     private var task: Future<*>? = null
     @Volatile private var writer: CacheWriter? = null
+    private var lastUris: List<Uri> = emptyList()
 
     init {
         player.addListener(this)
@@ -67,9 +68,12 @@ class Prefetcher(ctx: Context, private val player: Player) : Player.Listener {
     }
 
     private fun restart() {
+        val uris = upcoming()
+        // Tags filling in change the timeline too; don't interrupt a download when the lineup is the same.
+        if (uris == lastUris && task?.isDone == false) return
+        lastUris = uris
         task?.cancel(true)
         writer?.cancel()
-        val uris = upcoming()
         if (uris.isEmpty()) return
         task = executor.submit {
             for (uri in uris) {
