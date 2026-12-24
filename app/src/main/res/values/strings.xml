@@ -51,6 +51,14 @@
     <string name="finding_music">Finding music… %1$d (press to stop)</string>
     <string name="no_music_found">no music found</string>
     <string name="player_not_ready">player not ready</string>
+    <string name="search">Search</string>
+    <string name="search_gathering">Gathering tracks to search… %1$d</string>
+    <plurals name="search_hint">
+        <item quantity="one">Type part of a track, album or artist name to search %1$d track.</item>
+        <item quantity="other">Type part of a track, album or artist name to search %1$d tracks.</item>
+    </plurals>
+    <string name="search_none">No tracks match.</string>
+    <string name="close_search">Close search</string>
 
     <!-- Now playing -->
     <string name="now_playing">Now playing</string>

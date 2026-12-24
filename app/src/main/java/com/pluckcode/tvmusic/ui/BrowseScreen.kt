@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -78,6 +79,8 @@ fun BrowseScreen(source: Source, crumbs: SnapshotStateList<Crumb>, player: Playe
     val listState = rememberLazyListState()
     val focusTarget = remember { FocusRequester() }
     var focusIndex by remember { mutableIntStateOf(0) }
+    var searching by remember { mutableStateOf(false) }
+    val searchButton = remember { FocusRequester() }
 
     var granted by remember {
         mutableStateOf(
@@ -118,6 +121,15 @@ fun BrowseScreen(source: Source, crumbs: SnapshotStateList<Crumb>, player: Playe
         onPlaying()
     }
 
+    if (searching) {
+        SearchPanel(source, crumb, player, onPlaying, onClose = { searching = false })
+        return
+    }
+    LaunchedEffect(Unit) {
+        // Coming back from search: put focus back on its button.
+        if (load is Load.Ok) { withFrameNanos { }; runCatching { searchButton.requestFocus() } }
+    }
+
     Column {
         Text(
             crumbs.joinToString("  ›  ") { it.name },
@@ -152,6 +164,9 @@ fun BrowseScreen(source: Source, crumbs: SnapshotStateList<Crumb>, player: Playe
                                 ShuffleAllButton(stringResource(R.string.shuffle_everything_here), player, onPlaying) { onFound ->
                                     cachedTracks(ctx, source, crumb.path, onFound).map { it.toMediaItem(crumb.name) }
                                 }
+                            }
+                            if (l.entries.isNotEmpty()) {
+                                TvButton(stringResource(R.string.search), { searching = true }, Modifier.focusRequester(searchButton), icon = Icons.Filled.Search)
                             }
                             TvButton(stringResource(R.string.refresh), { PlayHistory.clearAll(); TrackCache.clear(source.id); crumb.returnIndex = 0; reload++ }, icon = Icons.Filled.Refresh)
                         }

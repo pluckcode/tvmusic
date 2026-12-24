@@ -51,6 +51,14 @@
     <string name="finding_music">Buscando música… %1$d (pulsa para detener)</string>
     <string name="no_music_found">no se encontró música</string>
     <string name="player_not_ready">el reproductor no está listo</string>
+    <string name="search">Buscar</string>
+    <string name="search_gathering">Reuniendo pistas para buscar… %1$d</string>
+    <plurals name="search_hint">
+        <item quantity="one">Escribe parte del nombre de una pista, álbum o artista para buscar en %1$d pista.</item>
+        <item quantity="other">Escribe parte del nombre de una pista, álbum o artista para buscar entre %1$d pistas.</item>
+    </plurals>
+    <string name="search_none">Ninguna pista coincide.</string>
+    <string name="close_search">Cerrar búsqueda</string>
 
     <!-- Now playing -->
     <string name="now_playing">Reproduciendo</string>
